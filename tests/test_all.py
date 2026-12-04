@@ -15,9 +15,9 @@ from geometry.index import BoundingBoxIndex, GridIndex
 from geometry.rtree_index import RTreeIndex
 from geometry.wkt import parse_wkt, to_wkt
 from geometry import ops
-from storage.repository import PolygonRepository
+from storage_test_support import configure_test_repository, test_storage_mode as storage_mode
 from api import server as api_server
-from api.server import PolygonServiceHandler, reset_repository
+from api.server import PolygonServiceHandler
 
 
 def make_square(x0=0, y0=0, x1=1, y1=1) -> Polygon:
@@ -487,7 +487,7 @@ class TestWKT(unittest.TestCase):
 class TestRepository(unittest.TestCase):
 
     def setUp(self):
-        self.repo = PolygonRepository(index_cell_size=1.0)
+        self.repo = configure_test_repository(self)
         self.poly = make_square(0, 0, 10, 10)
 
     def test_create_and_get(self):
@@ -813,7 +813,7 @@ class _MockHandler:
 class TestAPI(unittest.TestCase):
 
     def setUp(self):
-        reset_repository(cell_size=1.0)
+        configure_test_repository(self)
 
     def _call(self, method: str, path: str, body: dict | None = None, user_id: str = "test-user") -> tuple[int, dict]:
         handler = _MockHandler(method, path, body, user_id=user_id)
@@ -936,7 +936,8 @@ class TestAPI(unittest.TestCase):
         status, body = self._call("GET", "/stats")
         self.assertEqual(status, 200)
         self.assertEqual(body["polygon_count"], 1)
-        self.assertEqual(body["index"]["type"], "GridIndex")
+        expected = "PostGIS GiST" if storage_mode() == "postgres" else "GridIndex"
+        self.assertEqual(body["index"]["type"], expected)
 
     def test_list_trailing_slash(self):
         self._create_polygon("a")
