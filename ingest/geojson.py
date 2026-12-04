@@ -35,7 +35,7 @@ def _parse_feature(feature: dict, index: int) -> PolygonInput:
 
     try:
         geometry = geometry_from_geojson(source)
-    except (ValueError, TypeError, IndexError, OverflowError) as e:
+    except (ValueError, TypeError, KeyError, IndexError, OverflowError) as e:
         raise ValueError("Некорректные координаты полигона") from e
 
     polygons = geometry.polygons if isinstance(geometry, MultiPolygon) else [geometry]

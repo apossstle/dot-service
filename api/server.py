@@ -3,17 +3,21 @@ import os
 import threading
 import traceback
 import uuid
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from geometry import ops
 from geometry.types import Point, geometry_from_geojson
 from geometry.wkt import parse_wkt, to_wkt
+from ingest import overpass
+from ingest.geojson import import_geojson
 from storage.repository import AbstractRepository, InMemoryRepository, PolygonRecord
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
 OPERATIONS = ("union", "intersection", "difference", "buffer")
+MAX_IMPORT_BYTES = 32 * 1024 * 1024
 _dispatch_lock = threading.Lock()
 
 _repository: AbstractRepository | None = None
@@ -232,6 +236,33 @@ def handle_create(handler: BaseHTTPRequestHandler) -> None:
     )
 
 
+def handle_import(handler: BaseHTTPRequestHandler, format_values: list[str]) -> None:
+    if format_values not in (["geojson"], ["overpass"]):
+        raise ValueError("format должен быть geojson или overpass")
+
+    length = int(handler.headers.get("Content-Length", 0))
+    if length <= 0:
+        raise ValueError("Тело запроса обязательно")
+    if length > MAX_IMPORT_BYTES:
+        _json(handler, 413, {"error": "Размер запроса превышает 32 МиБ"})
+        return
+
+    user_id, is_new = _resolve_user_id(handler, create=True)
+    data = _read_body(handler)
+    if format_values == ["overpass"]:
+        if not isinstance(data, dict):
+            raise ValueError("Тело запроса должно быть JSON-объектом")
+        try:
+            data = overpass.to_feature_collection(overpass.fetch(data.get("query")))
+        except overpass.OverpassError as e:
+            _json(handler, 502, {"error": str(e)})
+            return
+
+    with _dispatch_lock:
+        report = import_geojson(data, get_repository(), user_id)
+    _json(handler, 200, report, user_id=user_id, set_user_cookie=is_new)
+
+
 def handle_get(handler: BaseHTTPRequestHandler, polygon_id: str) -> None:
     record = _owned_record(handler, polygon_id)
     if record is None:
@@ -332,7 +363,8 @@ class PolygonServiceHandler(BaseHTTPRequestHandler):
         print(f"[{self.log_date_time_string()}] {self.address_string()} {fmt % args}")
 
     def _dispatch(self) -> None:
-        path = urlparse(self.path).path
+        url = urlparse(self.path)
+        path = url.path
         method = self.command
 
         if method == "OPTIONS":
@@ -345,6 +377,9 @@ class PolygonServiceHandler(BaseHTTPRequestHandler):
             return handle_stats(self)
         if method == "POST" and path == "/query/point-in-polygon":
             return handle_pip(self)
+        if method == "POST" and path == "/import":
+            formats = parse_qs(url.query, keep_blank_values=True).get("format", ["geojson"])
+            return handle_import(self, formats)
         if method == "POST" and path.startswith("/operations/"):
             operation = path[len("/operations/"):]
             if operation in OPERATIONS:
@@ -367,7 +402,8 @@ class PolygonServiceHandler(BaseHTTPRequestHandler):
 
     def _handle(self) -> None:
         try:
-            with _dispatch_lock:
+            importing = self.command == "POST" and urlparse(self.path).path == "/import"
+            with nullcontext() if importing else _dispatch_lock:
                 self._dispatch()
         except ValueError as e:
             _json(self, 400, {"error": str(e)})

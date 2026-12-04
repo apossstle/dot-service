@@ -599,6 +599,10 @@
       color: var(--text-muted);
     }
     .checkbox-row input { width: auto; }
+
+    #import-dialog { color: var(--text); margin: auto; max-width: min(420px, 94vw); max-height: 85vh; overflow-y: auto; }
+    #import-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    #import-result { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
   </style>
 </head>
 <body>
@@ -630,6 +634,10 @@
       <button id="tab-query" onclick="setMode('query')">Точка</button>
       <button id="tab-ops" onclick="setMode('ops')">Операции</button>
       <button id="tab-edit" onclick="setMode('edit')">Список</button>
+    </div>
+
+    <div class="section">
+      <button class="btn btn-ghost" onclick="openImportDialog()">Импорт</button>
     </div>
 
     <div id="panel-draw" class="section">
@@ -774,6 +782,33 @@
     </div>
   </div>
 </div>
+
+<dialog id="import-dialog" class="dialog" aria-labelledby="import-title">
+  <form id="import-form">
+    <h4 id="import-title">Импорт полигонов</h4>
+    <label for="import-format">Источник</label>
+    <select id="import-format">
+      <option value="geojson">Файл GeoJSON</option>
+      <option value="overpass">OpenStreetMap Overpass</option>
+    </select>
+
+    <div id="import-file-row">
+      <label for="import-file">Файл FeatureCollection</label>
+      <input id="import-file" type="file" accept=".geojson,.json,application/geo+json,application/json">
+    </div>
+
+    <div id="import-query-row" hidden>
+      <label for="import-query">Запрос Overpass QL</label>
+      <textarea id="import-query" rows="5" spellcheck="false" placeholder="[out:json]; … out geom;"></textarea>
+    </div>
+
+    <div id="import-result" role="status" aria-live="polite"></div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" id="import-close">Закрыть</button>
+      <button type="submit" class="btn btn-primary" id="import-submit">Импортировать</button>
+    </div>
+  </form>
+</dialog>
 
 <div id="toast" class="toast"></div>
 
@@ -1448,6 +1483,90 @@ async function saveOpResult() {
   refreshList();
   refreshStats();
 }
+
+const importDialog = document.getElementById('import-dialog');
+const importFormat = document.getElementById('import-format');
+const importFile = document.getElementById('import-file');
+const importQuery = document.getElementById('import-query');
+const importResult = document.getElementById('import-result');
+const importSubmit = document.getElementById('import-submit');
+const importClose = document.getElementById('import-close');
+
+function openImportDialog() {
+  importResult.textContent = '';
+  importDialog.showModal();
+}
+
+importFormat.addEventListener('change', () => {
+  const geojson = importFormat.value === 'geojson';
+  document.getElementById('import-file-row').hidden = !geojson;
+  document.getElementById('import-query-row').hidden = geojson;
+  importResult.textContent = '';
+});
+
+importClose.addEventListener('click', () => importDialog.close());
+importDialog.addEventListener('cancel', event => {
+  if (importSubmit.disabled) event.preventDefault();
+});
+
+document.getElementById('import-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (importSubmit.disabled) return;
+
+  const format = importFormat.value;
+  const file = importFile.files[0];
+  const query = importQuery.value.trim();
+  if (format === 'geojson' && !file) {
+    importResult.textContent = 'Выбери файл GeoJSON.';
+    return;
+  }
+  if (format === 'geojson' && file.size > 32 * 1024 * 1024) {
+    importResult.textContent = 'Размер файла превышает 32 МиБ.';
+    return;
+  }
+  if (format === 'overpass' && !query) {
+    importResult.textContent = 'Введи запрос Overpass QL.';
+    return;
+  }
+
+  importSubmit.disabled = importClose.disabled = importFormat.disabled = true;
+  importResult.textContent = 'Импортирую полигоны…';
+  try {
+    const body = format === 'geojson'
+      ? (await file.text()).replace(/^\uFEFF/, '')
+      : JSON.stringify({ query });
+    const response = await apiFetch('/import?format=' + format, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    const report = await response.json();
+    if (!response.ok) {
+      importResult.textContent = report.error || 'Не удалось выполнить импорт.';
+      return;
+    }
+    const errors = report.errors.slice(0, 20).map(item => `Запись ${item.index + 1}: ${item.error}`);
+    const status = [
+      `Загружено: ${report.imported}. Ошибок: ${report.errors.length}.`,
+      ...errors,
+      ...(report.errors.length > errors.length ? ['Остальные ошибки доступны в ответе API.'] : []),
+    ].join('\n');
+    importResult.textContent = status;
+
+    if (report.imported) {
+      importFile.value = '';
+      try {
+        await reloadPolygons();
+      } catch {
+        importResult.textContent += '\nПолигоны сохранены. Обнови список вручную.';
+      }
+    }
+  } catch {
+    importResult.textContent = 'Не удалось получить ответ сервиса. Проверь список полигонов перед повтором.';
+  } finally {
+    importSubmit.disabled = importClose.disabled = importFormat.disabled = false;
+  }
+});
 
 onOpTypeChange();
 
