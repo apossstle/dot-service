@@ -70,13 +70,13 @@
 
 | ID | Задача | Исп. | Прио | Ч | Готово |
 |---|---|---|---|---|---|
-| 3.1 | Абстрактный `AbstractRepository`, переименовать текущий в `InMemoryRepository` | А | M | 4 | ☐ |
-| 3.2 | `docker-compose.dev.yml` c PostGIS + SQL-миграция таблицы `polygons` + GiST-индекс | А | M | 6 | ☐ |
-| 3.3 | `PostgresRepository`: CRUD + `find_containing_point` через `ST_Contains` + конвертеры наши геометрии ↔ PostGIS | А | M | 15 | ☐ |
-| 3.4 | Переключение `STORAGE=memory\|postgres` через env | А | M | 2 | ☐ |
-| 3.5 | Фикстура pytest для тестовой БД + интеграционные тесты `TestPostgresRepository` (10–15 тестов) | О | M | 9 | ☐ |
-| 3.6 | Прогон всего набора тестов на обоих режимах, фикс несовместимостей | А+О | M | 2 | ☐ |
-| 3.7 | Документация `docs/storage.md` с инструкцией миграции | О | M | 3 | ☐ |
+| 3.1 | Абстрактный `AbstractRepository`, переименовать текущий в `InMemoryRepository` | А | M | 4 | ☒ |
+| 3.2 | `docker-compose.dev.yml` c PostGIS + SQL-миграция таблицы `polygons` + GiST-индекс | А | M | 6 | ☒ |
+| 3.3 | `PostgresRepository`: CRUD + `find_containing_point` через `ST_Contains` + конвертеры наши геометрии ↔ PostGIS | А | M | 15 | ☒ |
+| 3.4 | Переключение `STORAGE=memory\|postgres` через env | А | M | 2 | ☒ |
+| 3.5 | Фикстура pytest для тестовой БД + интеграционные тесты `TestPostgresRepository` (10–15 тестов) | О | M | 9 | ☒ |
+| 3.6 | Прогон всего набора тестов на обоих режимах, фикс несовместимостей | А+О | M | 2 | ☒ |
+| 3.7 | Документация `docs/storage.md` с инструкцией миграции | О | M | 3 | ☒ |
 
 **Итого:** ~41 ч
 

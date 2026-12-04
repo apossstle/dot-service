@@ -101,10 +101,10 @@ class TestPostgresRepository:
     def test_hole_and_inner_boundary(self, postgres_repository):
         repo, _ = postgres_repository
         record = repo.create("hole", make_square_with_hole(), "alice")
-        assert repo.find_containing_point(Point(1, 1), "alice") == [record]
-        assert not repo.find_containing_point(Point(5, 5), "alice")
-        assert repo.find_containing_point(Point(3, 5), "alice") == [record]
-        assert not repo.find_containing_point(Point(3, 5), "alice", include_boundary=False)
+        assert repo.find_containing_point(Point(0.5, 0.5), "alice") == [record]
+        assert not repo.find_containing_point(Point(2, 2), "alice")
+        assert repo.find_containing_point(Point(2, 1), "alice") == [record]
+        assert not repo.find_containing_point(Point(2, 1), "alice", include_boundary=False)
 
     def test_multipolygon_roundtrip_and_search(self, postgres_repository):
         repo, _ = postgres_repository
