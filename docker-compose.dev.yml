@@ -1,0 +1,20 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: polygon_service
+      POSTGRES_USER: polygon_service
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-polygon_service}
+    ports:
+      - "127.0.0.1:${POSTGIS_PORT:-5433}:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+      - ./migrations/001_create_polygons.sql:/docker-entrypoint-initdb.d/20_create_polygons.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "polygon_service", "-d", "polygon_service"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  postgis_data:
