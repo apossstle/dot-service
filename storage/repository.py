@@ -44,6 +44,10 @@ class PolygonRecord:
         }
 
 
+def _record_order(record: PolygonRecord) -> tuple[datetime, str]:
+    return record.created_at, record.id
+
+
 class AbstractRepository(ABC):
 
     @abstractmethod
@@ -124,10 +128,13 @@ class InMemoryRepository(AbstractRepository):
         return record
 
     def list_all(self) -> list[PolygonRecord]:
-        return list(self._store.values())
+        return sorted(self._store.values(), key=_record_order)
 
     def list_by_owner(self, owner_id: str) -> list[PolygonRecord]:
-        return [record for record in self._store.values() if record.owner_id == owner_id]
+        return sorted(
+            (record for record in self._store.values() if record.owner_id == owner_id),
+            key=_record_order,
+        )
 
     def count_by_owner(self, owner_id: str) -> int:
         return sum(1 for record in self._store.values() if record.owner_id == owner_id)
@@ -178,7 +185,7 @@ class InMemoryRepository(AbstractRepository):
             loc = geometry_contains(point, record.geometry, algorithm)
             if loc == PointLocation.INSIDE or (loc == PointLocation.ON_BOUNDARY and include_boundary):
                 result.append(record)
-        return result
+        return sorted(result, key=_record_order)
 
     def count(self) -> int:
         return len(self._store)
