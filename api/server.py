@@ -10,13 +10,13 @@ from urllib.parse import urlparse
 from geometry import ops
 from geometry.types import Point, geometry_from_geojson
 from geometry.wkt import parse_wkt, to_wkt
-from storage.repository import PolygonRepository
+from storage.repository import AbstractRepository, InMemoryRepository
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
 OPERATIONS = ("union", "intersection", "difference", "buffer")
 _dispatch_lock = threading.Lock()
 
-_repository: PolygonRepository | None = None
+_repository: AbstractRepository | None = None
 
 CORS_ORIGIN = "*"
 CORS_METHODS = "GET, POST, PUT, DELETE, OPTIONS"
@@ -24,19 +24,19 @@ CORS_HEADERS = "Content-Type, X-User-Id"
 USER_COOKIE = "ps_uid"
 
 
-def configure_repository(index_type: str = "grid", cell_size: float = 1.0) -> PolygonRepository:
+def configure_repository(index_type: str = "grid", cell_size: float = 1.0) -> AbstractRepository:
     global _repository
-    _repository = PolygonRepository(index_type=index_type, index_cell_size=cell_size)
+    _repository = InMemoryRepository(index_type=index_type, index_cell_size=cell_size)
     return _repository
 
 
-def get_repository() -> PolygonRepository:
+def get_repository() -> AbstractRepository:
     if _repository is None:
         configure_repository()
     return _repository
 
 
-def reset_repository(cell_size: float = 1.0, index_type: str = "grid") -> PolygonRepository:
+def reset_repository(cell_size: float = 1.0, index_type: str = "grid") -> AbstractRepository:
     return configure_repository(index_type=index_type, cell_size=cell_size)  # alias for tests
 
 
@@ -115,10 +115,7 @@ def _get_user_id(handler: BaseHTTPRequestHandler) -> str:
 
 def _owned_record(handler: BaseHTTPRequestHandler, polygon_id: str):
     user_id = _get_user_id(handler)
-    record = get_repository().get(polygon_id)
-    if record is None or record.owner_id != user_id:
-        return user_id, None
-    return user_id, record
+    return get_repository().get(polygon_id, owner_id=user_id)
 
 
 def _parse_path(path: str) -> tuple[str, str | None]:
@@ -212,7 +209,7 @@ def handle_create(handler: BaseHTTPRequestHandler) -> None:
 
 
 def handle_get(handler: BaseHTTPRequestHandler, polygon_id: str) -> None:
-    _, record = _owned_record(handler, polygon_id)
+    record = _owned_record(handler, polygon_id)
     if record is None:
         _json(handler, 404, {"error": f"Полигон '{polygon_id}' не найден"})
         return
@@ -220,29 +217,33 @@ def handle_get(handler: BaseHTTPRequestHandler, polygon_id: str) -> None:
 
 
 def handle_update(handler: BaseHTTPRequestHandler, polygon_id: str) -> None:
-    _, record = _owned_record(handler, polygon_id)
-    if record is None:
+    user_id = _get_user_id(handler)
+    repo = get_repository()
+    if repo.get(polygon_id, owner_id=user_id) is None:
         _json(handler, 404, {"error": f"Полигон '{polygon_id}' не найден"})
         return
     body = _read_body(handler)
     geometry = None
     if body.get("wkt") or body.get("geometry"):
         geometry = _parse_geometry(body)
-    updated = get_repository().update(
+    updated = repo.update(
         polygon_id=polygon_id,
         name=body.get("name"),
         geometry=geometry,
         properties=body.get("properties"),
+        owner_id=user_id,
     )
+    if updated is None:
+        _json(handler, 404, {"error": f"Полигон '{polygon_id}' не найден"})
+        return
     _json(handler, 200, _record_payload(updated.to_dict(), updated.geometry))
 
 
 def handle_delete(handler: BaseHTTPRequestHandler, polygon_id: str) -> None:
-    _, record = _owned_record(handler, polygon_id)
-    if record is None:
+    user_id = _get_user_id(handler)
+    if not get_repository().delete(polygon_id, owner_id=user_id):
         _json(handler, 404, {"error": f"Полигон '{polygon_id}' не найден"})
         return
-    get_repository().delete(polygon_id)
     _json(handler, 200, {"message": f"Полигон '{polygon_id}' удалён"})
 
 
@@ -276,8 +277,8 @@ def handle_operation(handler: BaseHTTPRequestHandler, operation: str) -> None:
 
     geometries = []
     for pid in ids:
-        record = get_repository().get(pid)
-        if record is None or record.owner_id != user_id:
+        record = get_repository().get(pid, owner_id=user_id)
+        if record is None:
             _json(handler, 404, {"error": f"Полигон '{pid}' не найден"})
             return
         geometries.append(record.geometry)
@@ -356,7 +357,7 @@ class PolygonServiceHandler(BaseHTTPRequestHandler):
 def run_server(
     host: str = "127.0.0.1",
     port: int = 8080,
-    repository: PolygonRepository | None = None,
+    repository: AbstractRepository | None = None,
 ) -> None:
     global _repository
     if repository is not None:

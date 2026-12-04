@@ -1,8 +1,9 @@
 import uuid
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from geometry.types import Point, Polygon, MultiPolygon, Geometry
+from geometry.types import Point, Geometry
 from geometry.algorithms import geometry_contains, PointLocation
 from geometry.spatial_index import SpatialIndex
 from geometry.index import GridIndex
@@ -43,7 +44,56 @@ class PolygonRecord:
         }
 
 
-class PolygonRepository:
+class AbstractRepository(ABC):
+
+    @abstractmethod
+    def create(
+        self, name: str, geometry: Geometry, owner_id: str, properties: dict | None = None,
+    ) -> PolygonRecord: ...
+
+    @abstractmethod
+    def get(self, polygon_id: str, *, owner_id: str | None = None) -> PolygonRecord | None: ...
+
+    @abstractmethod
+    def list_all(self) -> list[PolygonRecord]: ...
+
+    @abstractmethod
+    def list_by_owner(self, owner_id: str) -> list[PolygonRecord]: ...
+
+    @abstractmethod
+    def count_by_owner(self, owner_id: str) -> int: ...
+
+    @abstractmethod
+    def update(
+        self,
+        polygon_id: str,
+        name: str | None = None,
+        geometry: Geometry | None = None,
+        properties: dict | None = None,
+        *,
+        owner_id: str | None = None,
+    ) -> PolygonRecord | None: ...
+
+    @abstractmethod
+    def delete(self, polygon_id: str, *, owner_id: str | None = None) -> bool: ...
+
+    @abstractmethod
+    def find_containing_point(
+        self,
+        point: Point,
+        owner_id: str,
+        algorithm: str = "ray_casting",
+        include_boundary: bool = True,
+    ) -> list[PolygonRecord]: ...
+
+    @abstractmethod
+    def count(self) -> int: ...
+
+    @abstractmethod
+    def index_stats(self) -> dict: ...
+
+
+class InMemoryRepository(AbstractRepository):
 
     def __init__(self, index_type: str = "grid", index_cell_size: float = 1.0):
         self._store: dict[str, PolygonRecord] = {}
@@ -67,8 +117,11 @@ class PolygonRepository:
         self._index.add(record.id, geometry)
         return record
 
-    def get(self, polygon_id: str) -> PolygonRecord | None:
-        return self._store.get(polygon_id)
+    def get(self, polygon_id: str, *, owner_id: str | None = None) -> PolygonRecord | None:
+        record = self._store.get(polygon_id)
+        if record is None or (owner_id is not None and record.owner_id != owner_id):
+            return None
+        return record
 
     def list_all(self) -> list[PolygonRecord]:
         return list(self._store.values())
@@ -85,8 +138,10 @@ class PolygonRepository:
         name: str | None = None,
         geometry: Geometry | None = None,
         properties: dict | None = None,
+        *,
+        owner_id: str | None = None,
     ) -> PolygonRecord | None:
-        record = self._store.get(polygon_id)
+        record = self.get(polygon_id, owner_id=owner_id)
         if record is None:
             return None
 
@@ -101,8 +156,8 @@ class PolygonRepository:
         record.updated_at = _now()
         return record
 
-    def delete(self, polygon_id: str) -> bool:
-        if polygon_id not in self._store:
+    def delete(self, polygon_id: str, *, owner_id: str | None = None) -> bool:
+        if self.get(polygon_id, owner_id=owner_id) is None:
             return False
         del self._store[polygon_id]
         self._index.remove(polygon_id)
@@ -130,3 +185,6 @@ class PolygonRepository:
 
     def index_stats(self) -> dict:
         return self._index.stats()
+
+
+PolygonRepository = InMemoryRepository
