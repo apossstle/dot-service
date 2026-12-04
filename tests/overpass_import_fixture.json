@@ -1,0 +1,82 @@
+{
+  "version": 0.6,
+  "elements": [
+    {
+      "type": "relation",
+      "id": 1,
+      "tags": {
+        "name": "Тестовый район",
+        "type": "boundary",
+        "boundary": "administrative",
+        "admin_level": "8"
+      },
+      "members": [
+        {
+          "type": "way",
+          "ref": 11,
+          "role": "outer",
+          "geometry": [
+            {
+              "lon": 37.6,
+              "lat": 55.7
+            },
+            {
+              "lon": 37.7,
+              "lat": 55.7
+            },
+            {
+              "lon": 37.7,
+              "lat": 55.8
+            }
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 12,
+          "role": "outer",
+          "geometry": [
+            {
+              "lon": 37.6,
+              "lat": 55.7
+            },
+            {
+              "lon": 37.6,
+              "lat": 55.8
+            },
+            {
+              "lon": 37.7,
+              "lat": 55.8
+            }
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 13,
+          "role": "inner",
+          "geometry": [
+            {
+              "lon": 37.63,
+              "lat": 55.73
+            },
+            {
+              "lon": 37.67,
+              "lat": 55.73
+            },
+            {
+              "lon": 37.67,
+              "lat": 55.77
+            },
+            {
+              "lon": 37.63,
+              "lat": 55.77
+            },
+            {
+              "lon": 37.63,
+              "lat": 55.73
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
