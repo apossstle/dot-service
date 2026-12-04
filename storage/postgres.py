@@ -5,13 +5,13 @@ from datetime import timezone
 import psycopg2
 import shapely
 from psycopg2 import sql
-from psycopg2.extras import Json
+from psycopg2.extras import Json, execute_values
 
 from geometry.algorithms import PointLocation, geometry_contains
 from geometry.ops import to_shapely
 from geometry.types import Geometry, Point, geometry_from_geojson
 
-from .repository import AbstractRepository, PolygonRecord
+from .repository import AbstractRepository, PolygonInput, PolygonRecord
 
 
 _RECORD_FIELDS = """
@@ -70,6 +70,21 @@ class PostgresRepository(AbstractRepository):
                 (str(uuid.uuid4()), name, _to_wkb(geometry), owner_id, Json(properties or {})),
             )
             return _to_record(cursor.fetchone())
+
+    def create_many(self, owner_id: str, polygons: list[PolygonInput]) -> int:
+        rows = [
+            (str(uuid.uuid4()), name, _to_wkb(geometry), owner_id, Json(properties))
+            for name, geometry, properties in polygons
+        ]
+        with self._cursor() as cursor:
+            execute_values(
+                cursor,
+                "INSERT INTO polygons (id, name, geometry, owner_id, properties) VALUES %s",
+                rows,
+                template="(%s, %s, ST_GeomFromWKB(%s, 4326), %s, %s)",
+                page_size=500,
+            )
+        return len(rows)
 
     def get(self, polygon_id: str, *, owner_id: str | None = None) -> PolygonRecord | None:
         with self._cursor() as cursor:

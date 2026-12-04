@@ -10,6 +10,9 @@ from geometry.index import GridIndex
 from geometry.rtree_index import RTreeIndex
 
 
+PolygonInput = tuple[str, Geometry, dict]
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -54,6 +57,9 @@ class AbstractRepository(ABC):
     def create(
         self, name: str, geometry: Geometry, owner_id: str, properties: dict | None = None,
     ) -> PolygonRecord: ...
+
+    @abstractmethod
+    def create_many(self, owner_id: str, polygons: list[PolygonInput]) -> int: ...
 
     @abstractmethod
     def get(self, polygon_id: str, *, owner_id: str | None = None) -> PolygonRecord | None: ...
@@ -120,6 +126,26 @@ class InMemoryRepository(AbstractRepository):
         self._store[record.id] = record
         self._index.add(record.id, geometry)
         return record
+
+    def create_many(self, owner_id: str, polygons: list[PolygonInput]) -> int:
+        records = [
+            PolygonRecord(
+                id=str(uuid.uuid4()), name=name, geometry=geometry,
+                owner_id=owner_id, properties=properties,
+            )
+            for name, geometry, properties in polygons
+        ]
+        added_ids = []
+        try:
+            for record in records:
+                added_ids.append(record.id)
+                self._index.add(record.id, record.geometry)
+        except Exception:
+            for polygon_id in reversed(added_ids):
+                self._index.remove(polygon_id)
+            raise
+        self._store.update((record.id, record) for record in records)
+        return len(records)
 
     def get(self, polygon_id: str, *, owner_id: str | None = None) -> PolygonRecord | None:
         record = self._store.get(polygon_id)
