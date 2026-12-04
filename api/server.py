@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from geometry import ops
 from geometry.types import Point, geometry_from_geojson
 from geometry.wkt import parse_wkt, to_wkt
-from storage.repository import AbstractRepository, InMemoryRepository
+from storage.repository import AbstractRepository, InMemoryRepository, PolygonRecord
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
 OPERATIONS = ("union", "intersection", "difference", "buffer")
@@ -24,9 +24,33 @@ CORS_HEADERS = "Content-Type, X-User-Id"
 USER_COOKIE = "ps_uid"
 
 
-def configure_repository(index_type: str = "grid", cell_size: float = 1.0) -> AbstractRepository:
+def configure_repository(
+    index_type: str = "grid",
+    cell_size: float = 1.0,
+    *,
+    storage: str = "memory",
+    database_url: str | None = None,
+) -> AbstractRepository:
     global _repository
-    _repository = InMemoryRepository(index_type=index_type, index_cell_size=cell_size)
+    if storage == "memory":
+        _repository = InMemoryRepository(index_type=index_type, index_cell_size=cell_size)
+    elif storage == "postgres":
+        if not database_url or not database_url.strip():
+            raise ValueError("Для STORAGE=postgres задайте DATABASE_URL")
+
+        from psycopg2 import Error
+        from storage.postgres import PostgresRepository
+
+        repository = PostgresRepository(database_url)
+        try:
+            repository.check_schema()
+        except Error as e:
+            raise RuntimeError(
+                "Не удалось открыть хранилище PostGIS. Проверьте DATABASE_URL и миграцию из docs/storage.md"
+            ) from e
+        _repository = repository
+    else:
+        raise ValueError("STORAGE должен быть memory или postgres")
     return _repository
 
 
@@ -113,7 +137,7 @@ def _get_user_id(handler: BaseHTTPRequestHandler) -> str:
     return user_id
 
 
-def _owned_record(handler: BaseHTTPRequestHandler, polygon_id: str):
+def _owned_record(handler: BaseHTTPRequestHandler, polygon_id: str) -> PolygonRecord | None:
     user_id = _get_user_id(handler)
     return get_repository().get(polygon_id, owner_id=user_id)
 

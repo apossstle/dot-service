@@ -9,6 +9,7 @@ from api.server import configure_repository, run_server
 
 HOST = "127.0.0.1"
 INDEX_CHOICES = ("grid", "rtree")
+STORAGE_CHOICES = ("memory", "postgres")
 
 
 def main() -> None:
@@ -18,14 +19,26 @@ def main() -> None:
                    dest="cell_size")
     p.add_argument("--index", choices=INDEX_CHOICES,
                    default=os.environ.get("INDEX_TYPE", "grid"))
+    p.add_argument("--storage", choices=STORAGE_CHOICES,
+                   default=os.environ.get("STORAGE", "memory"))
     args = p.parse_args()
 
     if args.index not in INDEX_CHOICES:
         print(f"INDEX_TYPE должен быть одним из: {', '.join(INDEX_CHOICES)}", file=sys.stderr)
         raise SystemExit(2)
 
-    configure_repository(index_type=args.index, cell_size=args.cell_size)
-    print(f"http://{HOST}:{args.port}  (index={args.index})")
+    try:
+        configure_repository(
+            index_type=args.index,
+            cell_size=args.cell_size,
+            storage=args.storage,
+            database_url=os.environ.get("DATABASE_URL"),
+        )
+    except (ValueError, RuntimeError) as e:
+        p.error(str(e))
+
+    index = args.index if args.storage == "memory" else "postgis"
+    print(f"http://{HOST}:{args.port}  (storage={args.storage}, index={index})")
 
     try:
         run_server(host=HOST, port=args.port)
