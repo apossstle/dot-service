@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -35,6 +36,22 @@ app = FastAPI(
                 "X-User-Id или cookie ps_uid. При первом создании или импорте сервер выдаёт cookie.",
     responses={400: {"model": schemas.Error, "description": "Ошибка запроса или отсутствует X-User-Id"}},
 )
+
+
+def openapi_schema():
+    if app.openapi_schema is None:
+        schema = get_openapi(
+            title=app.title, version=app.version, description=app.description, routes=app.routes,
+        )
+        for path in schema["paths"].values():
+            for operation in path.values():
+                operation["responses"].pop("422", None)
+        app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = openapi_schema
+missing_response = {404: {"model": schemas.Error, "description": "Полигон отсутствует у пользователя"}}
 lock = threading.Lock()
 template = Path(__file__).parent / "templates" / "index.html"
 app.add_middleware(
@@ -150,13 +167,19 @@ def map_page():
     return template.read_text(encoding="utf-8").replace("{polygon_count}", "—")
 
 
-@app.get("/health", response_model=schemas.Health)
+@app.get(
+    "/health", response_model=schemas.Health,
+    summary="Состояние сервиса", tags=["Сервис"],
+)
 def health():
     with lock:
         return {"status": "ok", "polygon_count": get_repository().count()}
 
 
-@app.get("/stats", response_model=schemas.Stats)
+@app.get(
+    "/stats", response_model=schemas.Stats,
+    summary="Количество полигонов пользователя и статистика индекса", tags=["Сервис"],
+)
 def stats(user: Owner):
     with lock:
         repo = get_repository()
@@ -164,14 +187,20 @@ def stats(user: Owner):
         return {"polygon_count": count, "index": {**repo.index_stats(), "polygon_count": count}}
 
 
-@app.get("/polygons", response_model=schemas.PolygonList)
+@app.get(
+    "/polygons", response_model=schemas.PolygonList,
+    summary="Список своих полигонов", tags=["Полигоны"],
+)
 def list_polygons(user: Owner):
     with lock:
         records = get_repository().list_by_owner(user)
         return {"count": len(records), "polygons": [payload(r) for r in records]}
 
 
-@app.post("/polygons", status_code=201, response_model=schemas.PolygonResponse)
+@app.post(
+    "/polygons", status_code=201, response_model=schemas.PolygonResponse,
+    summary="Создать полигон из GeoJSON или WKT", tags=["Полигоны"],
+)
 def create_polygon(body: schemas.PolygonCreate, user: NewOwner):
     geometry = parse_geometry(body)
     with lock:
@@ -179,13 +208,21 @@ def create_polygon(body: schemas.PolygonCreate, user: NewOwner):
         return payload(record)
 
 
-@app.get("/polygons/{polygon_id}", response_model=schemas.PolygonResponse)
+@app.get(
+    "/polygons/{polygon_id}", response_model=schemas.PolygonResponse,
+    summary="Получить полигон по ID", tags=["Полигоны"],
+    responses=missing_response,
+)
 def get_polygon(polygon_id: str, user: Owner):
     with lock:
         return payload(owned(polygon_id, user))
 
 
-@app.put("/polygons/{polygon_id}", response_model=schemas.PolygonResponse)
+@app.put(
+    "/polygons/{polygon_id}", response_model=schemas.PolygonResponse,
+    summary="Изменить указанные поля полигона", tags=["Полигоны"],
+    responses=missing_response,
+)
 def update_polygon(polygon_id: str, body: schemas.PolygonUpdate, user: Owner):
     geometry = parse_geometry(body) if body.wkt or body.geometry else None
     with lock:
@@ -197,7 +234,11 @@ def update_polygon(polygon_id: str, body: schemas.PolygonUpdate, user: Owner):
         return payload(record)
 
 
-@app.delete("/polygons/{polygon_id}")
+@app.delete(
+    "/polygons/{polygon_id}",
+    summary="Удалить полигон", tags=["Полигоны"],
+    responses=missing_response,
+)
 def delete_polygon(polygon_id: str, user: Owner) -> dict[str, str]:
     with lock:
         if not get_repository().delete(polygon_id, owner_id=user):
@@ -205,7 +246,10 @@ def delete_polygon(polygon_id: str, user: Owner) -> dict[str, str]:
     return {"message": f"Полигон '{polygon_id}' удалён"}
 
 
-@app.post("/query/point-in-polygon", response_model=schemas.Matches)
+@app.post(
+    "/query/point-in-polygon", response_model=schemas.Matches,
+    summary="Найти все зоны, содержащие точку", tags=["Поиск"],
+)
 def find_polygons(body: schemas.PointQuery, user: Owner):
     with lock:
         records = get_repository().find_containing_point(
@@ -218,7 +262,14 @@ def find_polygons(body: schemas.PointQuery, user: Owner):
         }
 
 
-@app.post("/import", response_model=schemas.ImportReport)
+@app.post(
+    "/import", response_model=schemas.ImportReport,
+    summary="Загрузить FeatureCollection или отправить запрос Overpass QL", tags=["Импорт"],
+    responses={
+        413: {"model": schemas.Error, "description": "Тело запроса больше 32 МиБ"},
+        502: {"model": schemas.Error, "description": "Ошибка Overpass"},
+    },
+)
 def import_polygons(
     request: Request,
     body: schemas.FeatureCollection | schemas.OverpassQuery,
@@ -263,21 +314,37 @@ def calculate(operation: str, body: schemas.Operation, user: str):
     }
 
 
-@app.post("/operations/union", response_model=schemas.OperationResult)
+@app.post(
+    "/operations/union", response_model=schemas.OperationResult,
+    summary="Объединить два или более полигонов", tags=["Операции"],
+    responses=missing_response,
+)
 def union(body: schemas.Operation, user: Owner):
     return calculate("union", body, user)
 
 
-@app.post("/operations/intersection", response_model=schemas.OperationResult)
+@app.post(
+    "/operations/intersection", response_model=schemas.OperationResult,
+    summary="Найти общую область полигонов", tags=["Операции"],
+    responses=missing_response,
+)
 def intersection(body: schemas.Operation, user: Owner):
     return calculate("intersection", body, user)
 
 
-@app.post("/operations/difference", response_model=schemas.OperationResult)
+@app.post(
+    "/operations/difference", response_model=schemas.OperationResult,
+    summary="Вычесть остальные полигоны из первого", tags=["Операции"],
+    responses=missing_response,
+)
 def difference(body: schemas.Operation, user: Owner):
     return calculate("difference", body, user)
 
 
-@app.post("/operations/buffer", response_model=schemas.OperationResult)
+@app.post(
+    "/operations/buffer", response_model=schemas.OperationResult,
+    summary="Расширить или сузить один полигон", tags=["Операции"],
+    responses=missing_response,
+)
 def buffer(body: schemas.Buffer, user: Owner):
     return calculate("buffer", body, user)
