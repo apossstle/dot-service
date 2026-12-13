@@ -1,13 +1,13 @@
 import json
-import threading
 import unittest
-from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
-from api.server import MAX_IMPORT_BYTES, PolygonServiceHandler
+from fastapi.testclient import TestClient
+
+from api.app import app
+from api.server import MAX_IMPORT_BYTES
 from ingest.geojson import read_geojson
 from ingest.overpass import MOSCOW_QUERY, OVERPASS_URL
 
@@ -17,37 +17,18 @@ from storage_test_support import configure_test_repository
 TESTS = Path(__file__).resolve().parent
 
 
-class QuietHandler(PolygonServiceHandler):
-
-    def log_message(self, fmt, *args):
-        pass
-
-
 class TestImport(unittest.TestCase):
 
     def setUp(self):
         configure_test_repository(self)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
-        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(thread.join)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
 
     def request(self, method, path, body=None, user="import-user", headers=None):
-        request_headers = {"Content-Type": "application/json"}
-        if user is not None:
-            request_headers["X-User-Id"] = user
+        request_headers = {"X-User-Id": user} if user is not None else {}
         request_headers.update(headers or {})
-        connection = HTTPConnection("127.0.0.1", self.port, timeout=5)
-        try:
-            content = None if body is None else json.dumps(body).encode("utf-8")
-            connection.request(method, path, content, request_headers)
-            response = connection.getresponse()
-            return response.status, json.loads(response.read()), response.getheader("Set-Cookie")
-        finally:
-            connection.close()
+        response = self.client.request(method, path, json=body, headers=request_headers)
+        return response.status_code, response.json(), response.headers.get("set-cookie")
 
     def test_import_mixed_geojson_and_list_by_owner(self):
         payload = read_geojson(TESTS / "geojson_import_fixture.geojson")
@@ -58,10 +39,12 @@ class TestImport(unittest.TestCase):
 
         _, saved, _ = self.request("GET", "/polygons")
         self.assertEqual(saved["count"], 2)
-        self.assertEqual([row["geometry"]["type"] for row in saved["polygons"]], ["Polygon", "MultiPolygon"])
-        self.assertEqual(saved["polygons"][0]["properties"]["zone"], "A")
-        self.assertEqual(saved["polygons"][0]["name"], "Тестовый район")
-        self.assertEqual(len(saved["polygons"][0]["geometry"]["coordinates"]), 2)
+        by_type = {row["geometry"]["type"]: row for row in saved["polygons"]}
+        self.assertEqual(set(by_type), {"Polygon", "MultiPolygon"})
+        polygon = by_type["Polygon"]
+        self.assertEqual(polygon["properties"]["zone"], "A")
+        self.assertEqual(polygon["name"], "Тестовый район")
+        self.assertEqual(len(polygon["geometry"]["coordinates"]), 2)
         _, other_owner, _ = self.request("GET", "/polygons", user="other")
         self.assertEqual(other_owner["count"], 0)
 

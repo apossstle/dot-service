@@ -1,8 +1,6 @@
 import sys
 import os
-import json
 import unittest
-import io
 import random
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -16,8 +14,8 @@ from geometry.rtree_index import RTreeIndex
 from geometry.wkt import parse_wkt, to_wkt
 from geometry import ops
 from storage_test_support import configure_test_repository, test_storage_mode as storage_mode
-from api import server as api_server
-from api.server import PolygonServiceHandler
+from fastapi.testclient import TestClient
+from api.app import app
 
 
 def make_square(x0=0, y0=0, x1=1, y1=1) -> Polygon:
@@ -761,70 +759,39 @@ class TestOperations(unittest.TestCase):
             ops.to_shapely(Point(0, 0))
 
 
-class _MockHandler:
-    def __init__(
-        self,
-        method: str,
-        path: str,
-        body: dict | None = None,
-        user_id: str = "test-user",
-    ):
-        self.command = method
-        self.path = path
-        self.status = None
-        self._chunks: list[bytes] = []
-        if body is not None:
-            raw = json.dumps(body).encode()
-            self.rfile = io.BytesIO(raw)
-            self.headers = {
-                "Content-Length": str(len(raw)),
-                "X-User-Id": user_id,
-            }
-        else:
-            self.rfile = io.BytesIO(b"")
-            self.headers = {
-                "Content-Length": "0",
-                "X-User-Id": user_id,
-            }
-
-    def send_response(self, code: int) -> None:
-        self.status = code
-
-    def send_header(self, *_args) -> None:
-        pass
-
-    def end_headers(self) -> None:
-        pass
-
-    def log_date_time_string(self) -> str:
-        return "test"
-
-    def address_string(self) -> str:
-        return "127.0.0.1"
-
-    @property
-    def wfile(self):
-        return self
-
-    def write(self, data: bytes) -> None:
-        self._chunks.append(data)
-
-
 class TestAPI(unittest.TestCase):
 
     def setUp(self):
         configure_test_repository(self)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
 
     def _call(self, method: str, path: str, body: dict | None = None, user_id: str = "test-user") -> tuple[int, dict]:
-        handler = _MockHandler(method, path, body, user_id=user_id)
-        try:
-            PolygonServiceHandler._dispatch(handler)
-        except ValueError as e:
-            api_server._json(handler, 400, {"error": str(e)})
-        except Exception:
-            api_server._json(handler, 500, {"error": "Внутренняя ошибка сервера"})
-        payload = json.loads(b"".join(handler._chunks).decode()) if handler._chunks else {}
-        return handler.status, payload
+        headers = {"X-User-Id": user_id} if user_id else {}
+        response = self.client.request(method, path, headers=headers, json=body)
+        return response.status_code, response.json() if response.content else {}
+
+    def test_cookie_and_header_precedence(self):
+        status, created = self._create_polygon(user_id="")
+        self.assertEqual(status, 201)
+        self.assertEqual(self.client.cookies["ps_uid"], created["owner_id"])
+        self.assertEqual(self._call("GET", "/polygons", user_id="")[1]["count"], 1)
+        self.assertEqual(self._call("GET", "/polygons", user_id="other")[1]["count"], 0)
+
+    def test_api_documentation(self):
+        for path in ("/", "/docs", "/redoc"):
+            self.assertEqual(self.client.get(path).status_code, 200)
+        schema = self.client.get("/openapi.json").json()
+        for path in ("/polygons", "/import", "/query/point-in-polygon", "/operations/buffer"):
+            self.assertIn("post", schema["paths"][path])
+            self.assertIn("400", schema["paths"][path]["post"]["responses"])
+
+    def test_invalid_coordinates_do_not_create_polygon(self):
+        response = self.client.post("/polygons", json={
+            "name": "invalid", "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], ["nan", 1]]]},
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.get("/health").json()["polygon_count"], 0)
 
     def _create_polygon(self, name="test", x0=0, y0=0, x1=10, y1=10, user_id="test-user"):
         return self._call("POST", "/polygons", {
