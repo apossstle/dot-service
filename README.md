@@ -16,11 +16,15 @@ REST API и веб-карта на OpenStreetMap: полигоны рисуют�
 Нужен Python 3.10+.
 
 ```bash
-pip install rtree shapely
-python main.py
+python -m pip install -e .
+python -m uvicorn api.app:app --host 127.0.0.1 --port 8080
 ```
 
-Откройте http://127.0.0.1:8080. На macOS и Linux вместо `python` обычно `python3`, на Windows — `py -3`, если `python` не находится.
+Откройте [карту](http://127.0.0.1:8080/), [Swagger UI](http://127.0.0.1:8080/docs) или [ReDoc](http://127.0.0.1:8080/redoc). Схема API доступна в [OpenAPI JSON](http://127.0.0.1:8080/openapi.json).
+
+Для проверки в Swagger создайте полигон через `POST /polygons`, затем вызовите `POST /query/point-in-polygon` с точкой из примера. В обоих запросах укажите один и тот же `X-User-Id` или используйте cookie браузера.
+
+Запуск через `python main.py` также поддерживается. Флаги и переменная `PORT` в таблице относятся к `main.py`. При прямом запуске Uvicorn задайте порт через `--port`, а хранилище и индекс через переменные окружения. На macOS и Linux вместо `python` обычно `python3`, на Windows — `py -3`, если `python` не находится.
 
 | Флаг | Переменная | По умолчанию | |
 |---|---|---|---|
@@ -41,7 +45,8 @@ python main.py --index grid --cell-size 0.02
 ## Тесты
 
 ```bash
-python tests/test_all.py
+python -m pip install -e '.[dev]'
+python -m pytest -q
 ```
 
 Основной набор проверяет геометрию, индексы, хранилище и HTTP API. Команды для прогона с PostGIS приведены в [документации хранилища](docs/storage.md#тесты).
@@ -59,6 +64,7 @@ python tests/test_all.py
 | `POST` | `/polygons` | создать |
 | `GET` `PUT` `DELETE` | `/polygons/{id}` | получить, изменить, удалить |
 | `POST` | `/query/point-in-polygon` | найти полигоны, содержащие точку |
+| `POST` | `/import` | [GeoJSON или Overpass](docs/ingest.md) |
 | `POST` | `/operations/{union,intersection,difference,buffer}` | операция над полигонами |
 
 Ошибки приходят как `{"error": "..."}` с кодом `400`, `404` или `500`.
@@ -173,7 +179,9 @@ geometry/
 storage/
   repository.py      хранилище полигонов
 api/
-  server.py          HTTP-обработчики
+  app.py             маршруты FastAPI и OpenAPI
+  schemas.py         модели запросов и ответов Pydantic
+  server.py          выбор хранилища и запуск Uvicorn
   templates/         веб-интерфейс на Leaflet
 benchmarks/          сравнение индексов
 docs/                аналитика, план, бэклог, отчёт по бенчмаркам
@@ -183,7 +191,7 @@ main.py
 
 ## Ограничения
 
-- Данные хранятся в памяти и пропадают после перезапуска.
+- В режиме memory данные пропадают после перезапуска. Для постоянного хранения используйте PostgreSQL/PostGIS.
 - Только Polygon и MultiPolygon; WKB не поддерживается.
 - Запросы к данным обрабатываются по одному — сервис рассчитан на демо и небольшую нагрузку.
 - Пользователь определяется по `X-User-Id` или cookie без паролей — это разделение данных, а не защита.
