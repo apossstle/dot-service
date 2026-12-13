@@ -8,7 +8,7 @@ Polygon Service поддерживает режимы `memory` и `postgres`. В
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d --wait
-python -m pip install rtree shapely psycopg2-binary
+python -m pip install -e .
 ```
 
 Compose поднимает PostgreSQL 16 с PostGIS 3.4 и публикует порт `5433` на `127.0.0.1`. При первом запуске SQL-миграция применяется автоматически. Данные записываются в том `postgis_data`. Порт можно изменить через `POSTGIS_PORT`, пароль разработчика — через `POSTGRES_PASSWORD`. При изменении настроек обновите и строку подключения.
@@ -60,7 +60,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_create_polygons.sql
 ## Тесты
 
 ```bash
-python -m pip install pytest
+python -m pip install -e '.[dev]'
 python -m pytest -q
 ```
 
