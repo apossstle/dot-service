@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <title>Polygon Service</title>
-  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://a.tile.openstreetmap.org">
   <link rel="preconnect" href="https://b.tile.openstreetmap.org">
   <link rel="preconnect" href="https://c.tile.openstreetmap.org">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin>
   <style>
     :root {
       --bg: #0a0a0f;
@@ -616,6 +616,7 @@
     <span><b id="poly-count">{polygon_count}</b> полигонов</span>
   </div>
   <div class="links">
+    <a href="/docs" target="_blank">/docs</a>
     <a href="/health" target="_blank">/health</a>
     <a href="/stats" target="_blank">/stats</a>
     <a href="/polygons" target="_blank">/polygons</a>
@@ -812,7 +813,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin></script>
 <script>
 const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#a855f7', '#06b6d4', '#ec4899', '#84cc16'];
 
